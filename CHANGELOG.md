@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.0.6](https://github.com/orchard-suite/hedge/compare/v0.0.5...v0.0.6) (2026-11-30)
+
+### Bug Fixes
+
+* **hedge:** release through the pipeline kit ([626ca55](https://github.com/orchard-suite/hedge/commit/626ca554d7368aca79185eb09fde72e3118a8ae5))
+
 ## [0.0.5](https://github.com/orchard-suite/hedge/compare/v0.0.4...v0.0.5) (2026-11-23)
 
 ### Bug Fixes
