@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.0.7](https://github.com/orchard-suite/hedge/compare/v0.0.6...v0.0.7) (2026-12-01)
+
+### Features
+
+* **hedge:** never harvest the estate's public names ([700ed77](https://github.com/orchard-suite/hedge/commit/700ed772b184f41897efa37fc153dca512b642aa))
+
 ## [0.0.6](https://github.com/orchard-suite/hedge/compare/v0.0.5...v0.0.6) (2026-11-30)
 
 ### Bug Fixes
