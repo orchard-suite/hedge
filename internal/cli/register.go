@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -140,20 +141,24 @@ func refresh(ctx context.Context, args []string, stdout, stderr io.Writer, p reg
 	}
 	if due && len(c.Harvest.Sources) > 0 {
 		changed, err := harvest(ctx, c, dir, stderr)
-		if err != nil {
+		if err != nil && !errors.Is(err, errPublicDown) {
 			fmt.Fprintln(stderr, "hedge:", err)
 			return 1
 		}
-		if len(changed) > 0 {
-			if err := save(ctx, c, dir, "chore: harvest "+strings.Join(changed, ", "), register.GeneratedDir); err != nil {
-				fmt.Fprintln(stderr, "hedge: harvested, but could not save the register:", err)
+		// When a public source is down, the last terms stand, the index is
+		// still built, and the next refresh harvests again.
+		if err == nil {
+			if len(changed) > 0 {
+				if err := save(ctx, c, dir, "chore: harvest "+strings.Join(changed, ", "), register.GeneratedDir); err != nil {
+					fmt.Fprintln(stderr, "hedge: harvested, but could not save the register:", err)
+					return 1
+				}
+			}
+			st.Harvested = time.Now()
+			if err := saveState(p, st); err != nil {
+				fmt.Fprintln(stderr, "hedge:", err)
 				return 1
 			}
-		}
-		st.Harvested = time.Now()
-		if err := saveState(p, st); err != nil {
-			fmt.Fprintln(stderr, "hedge:", err)
-			return 1
 		}
 	}
 	x, err := build(ctx, c, p, dir)
@@ -165,8 +170,14 @@ func refresh(ctx context.Context, args []string, stdout, stderr io.Writer, p reg
 	return 0
 }
 
+// errPublicDown means a public source failed, so the harvest did not run:
+// without the estate's public names it could take one for a secret.
+var errPublicDown = errors.New("a public source failed")
+
 // harvest runs each source and saves what it found. It returns the
-// sources whose terms changed.
+// sources whose terms changed. A name a public source prints is never
+// added; when a public source fails, nothing is harvested and every
+// source keeps its last terms.
 func harvest(ctx context.Context, c *register.Config, dir string, stderr io.Writer) ([]string, error) {
 	r, err := register.Load(dir)
 	if err != nil {
@@ -176,32 +187,26 @@ func harvest(ctx context.Context, c *register.Config, dir string, stderr io.Writ
 	if err != nil {
 		return nil, fmt.Errorf("harvest.dictionary: %w", err)
 	}
-	allow := r.AllowSet()
+	var public []string
+	for _, s := range c.Harvest.Public {
+		names, err := runSource(ctx, s)
+		if err != nil {
+			fmt.Fprintf(stderr, "hedge: public source %s failed, so nothing was harvested: %v\n", s.Name, err)
+			return nil, errPublicDown
+		}
+		public = append(public, names...)
+	}
+	allow := r.AllowSet(public...)
 	var changed []string
 	for _, s := range c.Harvest.Sources {
-		timeout := 2 * time.Minute
-		if d, err := time.ParseDuration(s.Timeout); err == nil && s.Timeout != "" {
-			timeout = d
-		}
-		sctx, cancel := context.WithTimeout(ctx, timeout)
-		cmd := exec.CommandContext(sctx, s.Run[0], s.Run[1:]...)
-		var errb bytes.Buffer
-		cmd.Stderr = &errb
-		out, err := cmd.Output()
-		cancel()
+		found, err := runSource(ctx, s)
 		if err != nil {
 			// One source down keeps its last terms; the others still run.
-			fmt.Fprintf(stderr, "hedge: harvest source %s failed, keeping its last terms: %v %s\n", s.Name, err, strings.TrimSpace(errb.String()))
+			fmt.Fprintf(stderr, "hedge: harvest source %s failed, keeping its last terms: %v\n", s.Name, err)
 			continue
 		}
 		var terms []string
-		sc := bufio.NewScanner(bytes.NewReader(out))
-		sc.Buffer(make([]byte, 1<<16), 1<<20)
-		for sc.Scan() {
-			t := strings.TrimSpace(sc.Text())
-			if t == "" || strings.HasPrefix(t, "#") {
-				continue
-			}
+		for _, t := range found {
 			if r.Keep(t, words, allow) {
 				terms = append(terms, t)
 			}
@@ -215,6 +220,34 @@ func harvest(ctx context.Context, c *register.Config, dir string, stderr io.Writ
 		}
 	}
 	return changed, nil
+}
+
+// runSource runs one source's program and returns the lines it printed,
+// without blanks and comments.
+func runSource(ctx context.Context, s register.Source) ([]string, error) {
+	timeout := 2 * time.Minute
+	if d, err := time.ParseDuration(s.Timeout); err == nil && s.Timeout != "" {
+		timeout = d
+	}
+	sctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(sctx, s.Run[0], s.Run[1:]...)
+	var errb bytes.Buffer
+	cmd.Stderr = &errb
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("%v %s", err, strings.TrimSpace(errb.String()))
+	}
+	var lines []string
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	sc.Buffer(make([]byte, 1<<16), 1<<20)
+	for sc.Scan() {
+		t := strings.TrimSpace(sc.Text())
+		if t != "" && !strings.HasPrefix(t, "#") {
+			lines = append(lines, t)
+		}
+	}
+	return lines, sc.Err()
 }
 
 func add(ctx context.Context, args []string, stdout, stderr io.Writer, p register.Paths) int {

@@ -52,12 +52,20 @@ type Config struct {
 		// word is dropped.
 		Dictionary string   `yaml:"dictionary"`
 		Sources    []Source `yaml:"sources"`
+		// Public are programs that print names the estate publishes
+		// itself, such as its open source projects. A harvest never adds
+		// one of them, so a name that travels from a public project into
+		// an estate's systems is never taken for that estate's own.
+		Public []Source `yaml:"public"`
 	} `yaml:"harvest"`
 }
 
-// Source is a program that prints terms of one category, one per line.
+// Source is a program that prints terms, one per line: a harvest
+// source's terms of one category, or a public source's names.
 type Source struct {
-	Name     string   `yaml:"name"`
+	Name string `yaml:"name"`
+	// Category is the category a harvest source's terms join. A public
+	// source has none.
 	Category string   `yaml:"category"`
 	Run      []string `yaml:"run"`
 	// Timeout bounds the program, such as 2m.
@@ -114,6 +122,11 @@ func LoadConfig(path string) (*Config, error) {
 	for _, s := range c.Harvest.Sources {
 		if s.Name == "" || s.Category == "" || len(s.Run) == 0 {
 			return nil, fmt.Errorf("%s: every harvest source needs a name, a category, and a program to run", path)
+		}
+	}
+	for _, s := range c.Harvest.Public {
+		if s.Name == "" || len(s.Run) == 0 {
+			return nil, fmt.Errorf("%s: every public source needs a name and a program to run", path)
 		}
 	}
 	if c.Harvest.Every != "" {

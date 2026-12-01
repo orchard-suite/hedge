@@ -355,10 +355,11 @@ func shortCode(w string) bool {
 	return true
 }
 
-// AllowSet is the register's allow list as keys.
-func (r *Register) AllowSet() map[string]bool {
+// AllowSet is the register's allow list, and any further names a harvest
+// may never add, as keys.
+func (r *Register) AllowSet(more ...string) map[string]bool {
 	m := map[string]bool{}
-	for _, a := range r.File.Allow {
+	for _, a := range append(append([]string{}, r.File.Allow...), more...) {
 		k, _, _ := match.Key(a, false)
 		m[string(k)] = true
 	}

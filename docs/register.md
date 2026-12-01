@@ -28,6 +28,9 @@ harvest:
       category: work
       run: [sh, -c, "catalog-export --titles"]
       timeout: 5m
+  public:
+    - name: projects
+      run: [sh, -c, "gh repo list acme-labs --json name -q '.[].name'"]
 ```
 
 A repository's key is its remote without a scheme, a user, a port, or
@@ -44,6 +47,12 @@ A harvest source prints one term per line. A term made only of dictionary
 words, allow-list words, numbers, and short codes such as `vm2` is
 dropped: it would flag ordinary prose. One source that fails keeps its
 last terms.
+
+A public source prints names the estate publishes itself, such as its open
+source projects, one per line. A harvest never adds one of them, so a name
+that travels from a public project into the estate's systems is not taken
+for the estate's own. When a public source fails, nothing is harvested:
+every source keeps its last terms, and the next refresh tries again.
 
 ## The register
 
