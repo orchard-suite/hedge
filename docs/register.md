@@ -54,6 +54,12 @@ that travels from a public project into the estate's systems is not taken
 for the estate's own. When a public source fails, nothing is harvested:
 every source keeps its last terms, and the next refresh tries again.
 
+A refresh builds the index from the register as pulled whatever the
+harvest does. A harvest that fails, or that cannot be saved to the
+register (a machine with no git identity, or no right to push), is
+dropped and the refresh exits non-zero, but the index is still built, so
+the machine's writes are still guarded.
+
 ## The register
 
 ```

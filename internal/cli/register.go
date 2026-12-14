@@ -134,6 +134,10 @@ func refresh(ctx context.Context, args []string, stdout, stderr io.Writer, p reg
 		fmt.Fprintln(stderr, "hedge:", err)
 		return 1
 	}
+	// The index is built from the register as pulled, whatever the
+	// harvest does: a machine that cannot harvest or save, such as an
+	// image built with no sign-in, still guards its writes.
+	failed := false
 	st := loadState(p)
 	due := force
 	if every, err := time.ParseDuration(c.Harvest.Every); err == nil && c.Harvest.Every != "" && time.Since(st.Harvested) > every {
@@ -141,23 +145,27 @@ func refresh(ctx context.Context, args []string, stdout, stderr io.Writer, p reg
 	}
 	if due && len(c.Harvest.Sources) > 0 {
 		changed, err := harvest(ctx, c, dir, stderr)
-		if err != nil && !errors.Is(err, errPublicDown) {
+		switch {
+		case errors.Is(err, errPublicDown):
+			// When a public source is down, the last terms stand, and the
+			// next refresh harvests again.
+		case err != nil:
 			fmt.Fprintln(stderr, "hedge:", err)
-			return 1
-		}
-		// When a public source is down, the last terms stand, the index is
-		// still built, and the next refresh harvests again.
-		if err == nil {
+			discard(ctx, c, dir)
+			failed = true
+		default:
 			if len(changed) > 0 {
 				if err := save(ctx, c, dir, "chore: harvest "+strings.Join(changed, ", "), register.GeneratedDir); err != nil {
-					fmt.Fprintln(stderr, "hedge: harvested, but could not save the register:", err)
-					return 1
+					fmt.Fprintln(stderr, "hedge: harvested, but could not save the register, so the harvest is dropped:", err)
+					discard(ctx, c, dir)
+					failed = true
+					break
 				}
 			}
 			st.Harvested = time.Now()
 			if err := saveState(p, st); err != nil {
 				fmt.Fprintln(stderr, "hedge:", err)
-				return 1
+				failed = true
 			}
 		}
 	}
@@ -167,7 +175,23 @@ func refresh(ctx context.Context, args []string, stdout, stderr io.Writer, p reg
 		return 1
 	}
 	fmt.Fprintf(stdout, "hedge: the index holds %d terms from register %s.\n", x.Terms(), x.Source())
+	if failed {
+		return 1
+	}
 	return 0
+}
+
+// discard puts the register's harvested files back as pulled, so a
+// harvest that was not saved neither reaches the index nor stops the next
+// pull.
+func discard(ctx context.Context, c *register.Config, dir string) {
+	if c.Register.Repo == "" {
+		return
+	}
+	g := gitscan.Git{Dir: dir}
+	_, _ = g.Out(ctx, "reset", "--quiet", "--", register.GeneratedDir)
+	_, _ = g.Out(ctx, "checkout", "--quiet", "--", register.GeneratedDir)
+	_, _ = g.Out(ctx, "clean", "--quiet", "-fd", "--", register.GeneratedDir)
 }
 
 // errPublicDown means a public source failed, so the harvest did not run:
